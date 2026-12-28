@@ -397,3 +397,216 @@ render();
 </script>
 </body>
 </html>
+<script>
+(()=>{
+let mesh=[],axis=[],meshMode=false,active=-1;
+const canvas=document.getElementById('crop');
+const panel=document.getElementById('cropPanel');
+const controls=document.createElement('div');
+controls.innerHTML=`
+<p>Correzione avanzata della pagina</p>
+<select id="meshDensity">
+<option value="3">9 punti</option>
+<option value="5" selected>25 punti</option>
+</select>
+<button id="meshStart">Correzione elastica</button>
+<button id="meshApply" hidden>Appiattisci</button>
+<button id="meshCancel" hidden>Annulla</button>
+<p id="meshInfo"></p>`;
+panel.appendChild(controls);
+const get=id=>document.getElementById(id);
+const oldDraw=drawCrop;
+const oldRestart=restartCrop;
+const oldApply=applyCrop;
+function drawMesh(){
+if(!meshMode)return;
+let g=canvas.getContext('2d');
+g.drawImage(img,0,0,canvas.width,canvas.height);
+let w=canvas.width,h=canvas.height;
+let k=axis.length;
+g.strokeStyle='#00baff';
+g.lineWidth=1.5;
+for(let r=0;r<k;r++){
+for(let c=0;c<k;c++){
+let p=mesh[r*k+c];
+for(let q of [
+c<k-1?mesh[r*k+c+1]:null,
+r<k-1?mesh[(r+1)*k+c]:null
+]){
+if(!q)continue;
+g.beginPath();
+g.moveTo(p.x*w,p.y*h);
+g.lineTo(q.x*w,q.y*h);
+g.stroke();
+}
+}
+}
+mesh.forEach((p,i)=>{
+g.beginPath();
+g.fillStyle=i===active?'#ff9900':'#0088ff';
+g.arc(p.x*w,p.y*h,6,0,Math.PI*2);
+g.fill();
+g.strokeStyle='white';
+g.stroke();
+});
+}
+function startMesh(){
+if(!img||points.length!==4){
+alert('Seleziona prima i quattro angoli.');
+return;
+}
+let k=Math.min(n+1,Number(get('meshDensity').value));
+axis=Array.from({length:k},(_,i)=>
+Math.round(i*n/(k-1))/n);
+let a=[],b=[];
+[[0,0],[1,0],[1,1],[0,1]].forEach(([u,v],i)=>{
+let {x,y}=points[i];
+a.push([u,v,1,0,0,0,-u*x,-v*x]);
+b.push(x);
+a.push([0,0,0,u,v,1,-u*y,-v*y]);
+b.push(y);
+});
+let h;
+try{h=solve(a,b)}
+catch(e){alert('Angoli non validi');return;}
+mesh=[];
+axis.forEach(v=>axis.forEach(u=>{
+let d=h[6]*u+h[7]*v+1;
+mesh.push({
+x:(h[0]*u+h[1]*v+h[2])/d,
+y:(h[3]*u+h[4]*v+h[5])/d
+});
+}));
+meshMode=true;
+get('meshApply').hidden=false;
+get('meshCancel').hidden=false;
+get('meshInfo').textContent=
+'Trascina i punti blu sulle intersezioni reali della griglia.';
+drawMesh();
+}
+function cancelMesh(){
+meshMode=false;active=-1;
+get('meshApply').hidden=true;
+get('meshCancel').hidden=true;
+get('meshInfo').textContent='';
+oldDraw();
+}
+get('meshStart').onclick=startMesh;
+get('meshCancel').onclick=cancelMesh;
+restartCrop=function(){
+meshMode=false;active=-1;
+get('meshApply').hidden=true;
+get('meshCancel').hidden=true;
+get('meshInfo').textContent='';
+oldRestart();
+};
+applyCrop=function(){
+if(meshMode){
+alert('Usa il pulsante Appiattisci.');
+return;
+}
+oldApply();
+};
+canvas.addEventListener('pointerdown',e=>{
+if(!meshMode)return;
+e.stopImmediatePropagation();
+e.preventDefault();
+let p=position(e),best=Infinity;
+active=-1;
+mesh.forEach((q,i)=>{
+let d=Math.hypot(
+(q.x-p.x)*canvas.clientWidth,
+(q.y-p.y)*canvas.clientHeight);
+if(d<best){best=d;active=i;}
+});
+if(best>30){active=-1;return;}
+canvas.setPointerCapture(e.pointerId);
+drawMesh();
+},true);
+canvas.addEventListener('pointermove',e=>{
+if(!meshMode)return;
+e.stopImmediatePropagation();
+if(active<0)return;
+mesh[active]=position(e);
+drawMesh();
+},true);
+['pointerup','pointercancel'].forEach(type=>{
+canvas.addEventListener(type,e=>{
+if(!meshMode)return;
+e.stopImmediatePropagation();
+active=-1;drawMesh();
+},true);
+});
+function interval(t){
+let i=0;
+while(i<axis.length-2&&t>axis[i+1])i++;
+return [i,(t-axis[i])/(axis[i+1]-axis[i])];
+}
+function sample(u,v){
+let [c,x]=interval(u);
+let [r,y]=interval(v);
+let k=axis.length;
+let a=mesh[r*k+c],b=mesh[r*k+c+1];
+let d=mesh[(r+1)*k+c],f=mesh[(r+1)*k+c+1];
+return {
+x:a.x*(1-x)*(1-y)+b.x*x*(1-y)+d.x*(1-x)*y+f.x*x*y,
+y:a.y*(1-x)*(1-y)+b.y*x*(1-y)+d.y*(1-x)*y+f.y*x*y
+};
+}
+get('meshApply').onclick=()=>{
+if(!meshMode)return;
+let k=axis.length;
+function cross(a,b,c){
+return (b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);
+}
+for(let r=0;r<k-1;r++){
+for(let c=0;c<k-1;c++){
+let q=[mesh[r*k+c],mesh[r*k+c+1],
+mesh[(r+1)*k+c+1],mesh[(r+1)*k+c]];
+if(q.some((p,i)=>cross(p,q[(i+1)%4],q[(i+2)%4])<=0)){
+alert('Alcuni punti si incrociano. Sistemali prima di continuare.');
+return;
+}
+}
+}
+let src=document.createElement('canvas');
+let scale=Math.min(1,1800/Math.max(img.width,img.height));
+src.width=Math.round(img.width*scale);
+src.height=Math.round(img.height*scale);
+let sg=src.getContext('2d');
+sg.drawImage(img,0,0,src.width,src.height);
+let w=src.width,h=src.height;
+let data=sg.getImageData(0,0,w,h).data;
+let out=document.createElement('canvas');
+let s=1080;
+out.width=out.height=s;
+let g=out.getContext('2d');
+let dst=g.createImageData(s,s);
+for(let y=0;y<s;y++){
+for(let x=0;x<s;x++){
+let p=sample(x/(s-1),y/(s-1));
+let sx=Math.max(0,Math.min(w-1,p.x*(w-1)));
+let sy=Math.max(0,Math.min(h-1,p.y*(h-1)));
+let x0=Math.floor(sx),y0=Math.floor(sy);
+let x1=Math.min(w-1,x0+1),y1=Math.min(h-1,y0+1);
+let fx=sx-x0,fy=sy-y0;
+let j=(y*s+x)*4;
+for(let ch=0;ch<3;ch++){
+dst.data[j+ch]=
+data[(y0*w+x0)*4+ch]*(1-fx)*(1-fy)+
+data[(y0*w+x1)*4+ch]*fx*(1-fy)+
+data[(y1*w+x0)*4+ch]*(1-fx)*fy+
+data[(y1*w+x1)*4+ch]*fx*fy;
+}
+dst.data[j+3]=255;
+}
+}
+g.putImageData(dst,0,0);
+photo=out.toDataURL('image/jpeg',.9);
+cancelMesh();
+panel.hidden=true;
+render();
+};
+document.querySelector('header').textContent='🔎 ManuDoku 0.4';
+})();
+</script>
