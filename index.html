@@ -219,3 +219,72 @@ render();$('killer').value=killer;save();
 </script>
 </body>
 </html>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+(()=>{
+const panel=document.createElement('div');
+panel.style.cssText='padding:12px;background:#e1e9df;border-radius:12px;margin:12px 0';
+panel.innerHTML=`
+<strong>📷 Fotografa gli indizi</strong>
+<p><input id="ocrPhoto" type="file" accept="image/*"></p>
+<button id="ocrStart">Leggi la fotografia</button>
+<p id="ocrStatus" aria-live="polite"></p>
+<textarea id="ocrText" rows="8" hidden></textarea>
+<button id="ocrImport" hidden>Trasferisci gli indizi</button>
+`;
+document.getElementById('source').before(panel);
+const get=id=>document.getElementById(id);
+const status=get('ocrStatus');
+get('ocrStart').onclick=async()=>{
+const file=get('ocrPhoto').files[0];
+if(!file){
+status.textContent='Seleziona una fotografia.';
+return;
+}
+let worker;
+get('ocrStart').disabled=true;
+try{
+status.textContent='Caricamento riconoscimento italiano...';
+worker=await Tesseract.createWorker('ita',1,{
+logger:m=>{
+if(m.status==='recognizing text'){
+status.textContent='Lettura: '+Math.round(m.progress*100)+'%';
+}
+}
+});
+const result=await worker.recognize(file);
+const raw=result.data.text;
+const lines=raw.split('\n').map(s=>s.trim()).filter(Boolean);
+let formatted=[];
+let current='';
+for(const line of lines){
+const isName=/^[A-ZÀ-Ü][a-zà-ü]{2,24}$/.test(line);
+const isGeneral=/^(C.era|C.erano|Non c.era|Non c.erano)/i.test(line);
+if(isName){
+if(current)formatted.push(current);
+current=line+':';
+}else if(isGeneral){
+if(current)formatted.push(current);
+current=line;
+}else{
+current+=(current?' ':'')+line;
+}
+}
+if(current)formatted.push(current);
+get('ocrText').value=formatted.join('\n');
+get('ocrText').hidden=false;
+get('ocrImport').hidden=false;
+status.textContent='Lettura completata. Verifica nomi e indizi prima di importarli.';
+}catch(e){
+status.textContent='Errore di lettura: '+e.message;
+}finally{
+if(worker)await worker.terminate();
+get('ocrStart').disabled=false;
+}
+};
+get('ocrImport').onclick=()=>{
+get('source').value=get('ocrText').value;
+status.textContent='Testo trasferito. Controllalo e premi Importa indizi.';
+};
+})();
+</script>
