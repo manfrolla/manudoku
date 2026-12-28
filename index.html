@@ -687,3 +687,106 @@ document.querySelector('header').textContent=
 '🔎 ManuDoku 0.4.1';
 })();
 </script>
+<script>
+(()=>{
+let generation=0;
+
+function clearAll(){
+generation++;
+cells={};
+clues=[];
+killer='';
+selected=-1;
+mode='note';
+past=[];
+future=[];
+photo='';
+points=[];
+drag=-1;
+img=null;
+n=9;
+
+$('source').value='';
+$('file').value='';
+$('size').value=n;
+$('cropPanel').hidden=true;
+$('setup').open=true;
+
+restartCrop();
+localStorage.removeItem('manudoku');
+localStorage.removeItem('manudoku3');
+render();
+}
+
+resetGame=function(){
+if(!confirm('Cancellare tutte le annotazioni?'))return;
+remember();
+cells={};
+killer='';
+selected=-1;
+mode='note';
+clues.forEach(c=>{
+c.done=false;
+c.h=[];
+});
+render();
+};
+
+const reset=document.querySelector(
+'button[onclick="resetGame()"]');
+reset.textContent='Cancella annotazioni';
+
+const clear=document.createElement('button');
+clear.textContent='🗑️ Cancella tutto';
+clear.style.cssText=
+'color:#b52222;margin:8px;';
+
+clear.onclick=()=>{
+if(confirm('Cancellare tutto lo schema e gli indizi?')){
+clearAll();
+}
+};
+
+reset.after(clear);
+
+$('file').onchange=e=>{
+const f=e.target.files[0];
+if(!f)return;
+
+const existing=photo||img||clues.length||
+Object.keys(cells).length||
+$('source').value.trim();
+
+if(existing&&!confirm(
+'Cancellare tutto lo schema precedente?')){
+$('file').value='';
+return;
+}
+
+const ticket=++generation;
+const url=URL.createObjectURL(f);
+const a=new Image();
+
+a.onload=()=>{
+URL.revokeObjectURL(url);
+if(ticket!==generation)return;
+clearAll();
+img=a;
+$('cropPanel').hidden=false;
+restartCrop();
+};
+
+a.onerror=()=>{
+URL.revokeObjectURL(url);
+if(ticket!==generation)return;
+$('file').value='';
+alert('Immagine non leggibile.');
+};
+
+a.src=url;
+};
+
+document.querySelector('header').textContent=
+'🔎 ManuDoku 0.4.2';
+})();
+</script>
